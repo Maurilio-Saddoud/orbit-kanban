@@ -1,4 +1,6 @@
 name: orbit-kanban
-version: 1.0.2
-description: Orbit — plan projects and hand off issues to Hermes agents from a board or list.
+version: 1.1.0
+description: Project boards, GitHub links, labels, human and agent reviews, and seven-day archiving for Hermes.
 author: Maurilio
+provides_tools: [orbit_request_review]
+provides_hooks: [post_tool_call]

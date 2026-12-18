@@ -108,7 +108,12 @@ async function applyTheme(page, web, mode) {
         );
         const colors = await page.evaluate(async () => {
           // Cards animate hover fills; read the final frame of a theme transition.
-          await Promise.all(document.querySelector(".ob-card").getAnimations().map(a=>a.finished));
+          await Promise.all(
+            document
+              .querySelector(".ob-card")
+              .getAnimations()
+              .map((a) => a.finished),
+          );
           const style = (selector) => getComputedStyle(document.querySelector(selector));
           return {
             base: style(".ob-root").backgroundColor,

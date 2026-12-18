@@ -6,15 +6,18 @@ import {
   CircleCheck,
   CircleAlert,
   CircleDot,
+  Archive,
+  CirclePlay,
+  ExternalLink,
+  Github,
   CirclePause,
   Clock3,
   CircleUserRound,
   X,
   Ellipsis,
   AlertCircle,
-  Loader2,
 } from "lucide-react";
-import { states, priorities, tone } from "./model.mjs";
+import { states, priorities, tone, validRepo } from "./model.mjs";
 export function IconButton({ icon: Icon, label, ...props }) {
   return (
     <button type="button" className="ob-icon" aria-label={label} title={label} {...props}>
@@ -27,12 +30,13 @@ export function Status({ status }) {
     {
       triage: CircleDashed,
       ready: Circle,
-      running: Loader2,
+      running: CirclePlay,
       review: CircleDot,
       blocked: CircleAlert,
       todo: CirclePause,
       scheduled: Clock3,
       done: CircleCheck,
+      archived: Archive,
     }[status] || Circle;
   return (
     <span className={"ob-state ob-" + status} title={states[status]}>
@@ -146,5 +150,42 @@ export function ColorPicker({ color, colors, select }) {
         </button>
       ))}
     </div>
+  );
+}
+
+export function RepoLinks({ repos = [], openRepo }) {
+  return repos.filter(validRepo).map((name) => {
+    const url = "https://github.com/" + name;
+    return (
+      <a
+        key={name}
+        className="ob-repo"
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={url}
+        onClick={
+          openRepo
+            ? (e) => {
+                e.preventDefault();
+                openRepo(url);
+              }
+            : undefined
+        }
+      >
+        <Github size={14} />
+        <span>{name}</span>
+        <ExternalLink size={11} />
+      </a>
+    );
+  });
+}
+export function LabelChip({ name, catalog }) {
+  const item = catalog.get(name.toLowerCase());
+  return (
+    <span className="ob-tag" title={name}>
+      <i style={{ background: item?.color || tone(name) }} />
+      <span>{item?.name || name}</span>
+    </span>
   );
 }

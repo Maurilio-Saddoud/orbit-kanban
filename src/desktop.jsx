@@ -12,7 +12,7 @@ function Page({ ctx }) {
     }
     return ctx.rest(path, opts);
   };
-  return <OrbitApp key={scope} rest={rest} />;
+  return <OrbitApp key={scope} rest={rest} openRepo={(url) => ctx.os.openExternal(url)} />;
 }
 export default {
   id: "orbit-kanban",

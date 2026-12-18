@@ -20,20 +20,44 @@ On a remote setup, the board API runs on the remote host and the desktop UI load
 
 Open **Orbit** from the Desktop rail or search for **Open Orbit** with ⌘K. Orbit follows the active Hermes theme, including light, dark and system appearance, and updates open tickets as the theme changes. The bottom-left selector changes the board displayed in Orbit. The sidebar groups projects, deadlines and agent assignments. With a narrow window, open it using the top-left sidebar icon.
 
-1. Choose **Create project** or the plus next to Projects. Give it a name, color and description. A new project has no repository attached. Open a project and use the pencil to edit it.
-2. Press **C** for an issue. Write the expected outcome, inputs, constraints and deliverable in the agent brief. Enter acceptance criteria one per line. Choose an agent, priority, project, due date and comma-separated labels. Use **Depends on** to add prerequisites.
-3. Save in **Backlog** to plan without dispatching. Move the card to **Ready** by dragging or using the ticket status control. Hermes may start assigned work immediately. Issues with incomplete prerequisites enter **Waiting** until Hermes releases them. **In progress** reflects actual worker claims.
-4. Use **In review** for handoff, **Blocked** for missing input and **Done** for completion evidence. Moving a completed issue back to Backlog can invalidate dependent work. Repository changes require a new issue. Grouping work in a folderless project preserves the current working directory.
-5. Press **/** to search and use Board or List to change the view. **Due soon** includes overdue open issues and the next seven days. Dates use the display device’s calendar. Deadlines are for planning and do not schedule runs or send reminders.
+### Projects and repositories
+
+Use **Create project** or the plus beside Projects. Add GitHub links as `owner/repo`, HTTPS URLs or GitHub SSH clone addresses. Orbit normalizes and deduplicates the links. You can link several repositories per project, open them from a project or issue, and unlink them through **Edit project**.
+
+Links are references. They do not clone code, change a worker's directory, grant access to a private repository or sync GitHub issues. A project with a native Hermes primary path retains its normal worktree behavior. The project and ticket views show the current links. Creating or saving an issue in Orbit also includes the repository names in the worker brief. Previously saved briefs keep their snapshot until edited.
+
+### Board and labels
+
+Press **C** to create an issue. Give the agent an outcome, constraints and acceptance criteria. The **Labels** menu accepts multiple selections. Type to filter, use the arrow keys and Enter to select, or create a new label with a color. The palette button beside a label changes its color across the workspace. Label creation and color edits save immediately. Save the issue to apply its selected labels.
+
+| Column | What happens |
+| --- | --- |
+| Backlog | Native triage for planning. Existing Hermes auto-decomposition settings still apply. |
+| Todo | Ready work can dispatch. Waiting, scheduled and blocked cards show why they are on hold. |
+| In Progress | Hermes has claimed the implementation. |
+| Review | A human or agent has been asked to review. Active reviewer runs stay here. |
+| Done | Completed work. The archive toggle also includes historical cards with an Archived badge. |
+
+Press **/** to search. Board and List share filters and ordering. **Due soon** includes overdue open issues and the next seven days. Deadlines use the display device’s calendar and do not schedule runs or reminders.
+
+### Review handoffs
+
+Use **Request review** on a saved Backlog or Todo issue, or drag it to Review. Choose **Me** to leave it for a human. The shared **My reviews** view shows all human reviews on this board. Reviewers can approve or send feedback back to the implementer. Without a known implementer, feedback returns the issue to Backlog.
+
+To use agent handoffs, install and enable Orbit in the profiles submitting work and enable the Kanban toolset. An agent can call `orbit_request_review` with a summary and either `human` or an installed reviewer profile. A successful named handoff through the built-in `kanban_request_review` tool also triggers the immediate review attempt. The plugin's post-tool hook ignores other calls. Agent reviews use Hermes's review claim and worker launcher for the single requested ticket. No other queue items are started by this action. Dispatch settings, emergency pause, profile restrictions, capacity and claim guards still apply. Check the actual status before assuming that work started.
+
+### Automatic archiving
+
+Hermes schedules the `archive_done` maintenance task hourly, starting at its first maintenance poll. It archives Done tickets on active boards only after more than seven full days since completion. Missing completion times and active claims or runs are skipped. The archive is shared with Hermes Kanban. History, links, attachments and workspaces stay in place. **Show archived** and **Hide archived** change visibility only. Archived tickets are read-only in Orbit. With the gateway offline, archiving resumes on the next eligible maintenance poll. Inspect scheduling with `hermes plugins idle-tasks orbit-kanban`.
 
 The editor separates the brief, checklist, latest result, comments and activity. Save property changes before moving a ticket. Comments and dependency edits on existing issues are immediate. Running issues are locked for editing, but can receive comments. If another person or agent changes the ticket, copy any unsaved edits and reopen it.
 
 ## How the data works
 
-- Backlog maps to native triage. Waiting maps to todo. The built-in board controls worker dispatch, scheduling and review behavior.
+- Board grouping preserves the native kanban states. Moving a completed issue back to Backlog can invalidate dependent work.
 - Assignees are Hermes profiles available on the host. New issues use priority 0–4 by default. Custom integer priorities already on the board are retained and selectable.
-- Projects use Hermes projects.db. Dates, labels and checklist items are plain Markdown at the end of the native task body inside Orbit markers. Agents can read them with kanban_show. Keep this section intact when editing from another client.
-- The optional agent skill is orbit-kanban:issues. Orbit uses the existing Kanban tools. It adds no new privileged tools, background jobs, or external accounts.
+- Project links and label colors live in namespaced project metadata in Hermes projects.db. Dates, labels and checklist items are plain Markdown at the end of the native task body inside Orbit markers. Agents can read them with kanban_show. Keep this section intact when editing from another client.
+- The bundled agent skill is `orbit-kanban:issues`. The new review tool is scoped to Kanban-enabled sessions and task ownership.
 - The board refreshes every 12 seconds while visible. Use the original Kanban for advanced worker administration.
 
 ## Updates

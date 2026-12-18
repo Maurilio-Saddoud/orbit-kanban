@@ -22,9 +22,15 @@ import {
   RefreshCw,
   X,
   Inbox,
+  Archive,
   GalleryVerticalEnd,
+  ClipboardCheck,
+  SquarePen,
+  UserRound,
+  GitPullRequest,
+  FolderGit2,
 } from "lucide-react";
-import { Avatar, IconButton, Status, Priority, ErrorLine } from "./ui.jsx";
+import { Avatar, IconButton, Status, Priority, ErrorLine, RepoLinks, LabelChip } from "./ui.jsx";
 import { Issue, Project, Move } from "./forms.jsx";
 import {
   states,
@@ -36,23 +42,23 @@ import {
   day,
   tone,
   labels,
+  lanes,
+  lane,
+  isOpen,
+  needsMe,
+  catalogFor,
 } from "./model.mjs";
 import css from "./style.css";
 
-function Badge({ text }) {
-  return (
-    <span className="ob-tag" style={{ "--tone": tone(text) }}>
-      {text}
-    </span>
-  );
-}
-function Card({ t, project, list, open, drag }) {
-  const tags = labels(t.labels);
-  const locked = t.status === "running" || Boolean(t.current_run_id);
+function Card({ t, project, list, open, drag, catalog }) {
+  const tags = labels(t.labels),
+    archived = t.status === "archived";
+  const locked = archived || t.status === "running" || Boolean(t.current_run_id);
+  const flagged = !archived && lane(t) !== t.status && !t.reviewing;
   return (
     <button
-      className={"ob-card" + (list ? " ob-row" : "")}
-      draggable={!locked}
+      className={"ob-card" + (list ? " ob-row" : "") + (archived ? " is-archived" : "")}
+      draggable={!locked && !list}
       onDragStart={(e) => {
         e.dataTransfer.effectAllowed = "move";
         e.dataTransfer.setData("text/plain", t.id);
@@ -65,27 +71,43 @@ function Card({ t, project, list, open, drag }) {
         <Priority value={t.priority} />
         {shortId(t.id)}
       </span>
-      {list && <Status status={t.status} />}
-      <span className="ob-who">
-        <Avatar name={t.assignee} />
+      <span className="ob-who" title={needsMe(t) ? "Your review" : t.assignee || "Unassigned"}>
+        {needsMe(t) ? <UserRound size={15} /> : <Avatar name={t.assignee} />}
       </span>
       <span className="ob-title">{t.title}</span>
-      {!!tags.length && (
+      {(tags.length > 0 || flagged || lane(t) === "review" || archived) && (
         <span className="ob-tags">
-          {tags.slice(0, 2).map((l) => (
-            <Badge key={l} text={l} />
+          {archived ? (
+            <span className="ob-flag">
+              <Archive size={12} />
+              Archived
+            </span>
+          ) : flagged ? (
+            <span className="ob-flag">
+              <Status status={t.status} />
+              {states[t.status]}
+            </span>
+          ) : (
+            lane(t) === "review" && (
+              <span className="ob-flag ob-review-flag">
+                <GitPullRequest size={12} />
+                {needsMe(t) ? "Your review" : t.reviewing ? "Reviewing" : t.assignee}
+              </span>
+            )
+          )}
+          {tags.slice(0, 2).map((n) => (
+            <LabelChip key={n} name={n} catalog={catalog} />
           ))}
-          {tags.length > 2 && "+" + (tags.length - 2)}
+          {tags.length > 2 && <small>+{tags.length - 2}</small>}
         </span>
       )}
       <span className="ob-meta">
         {project && (
           <span className="ob-project-name" title={project.name}>
-            <Box size={13} color={project.color || tone(project.name)} />
+            <Box color={project.color || tone(project.name)} />
             <span>{project.name}</span>
           </span>
         )}
-        <span className="ob-grow" />
         {t.parents.length > 0 && (
           <span title="Dependencies">
             <GitBranch />
@@ -108,13 +130,7 @@ function Card({ t, project, list, open, drag }) {
           <span
             title={t.due}
             className={
-              t.status === "done"
-                ? ""
-                : t.due < day()
-                  ? "ob-late"
-                  : t.due === day()
-                    ? "ob-today"
-                    : ""
+              !isOpen(t) ? "" : t.due < day() ? "ob-late" : t.due === day() ? "ob-today" : ""
             }
           >
             <CalendarDays />
@@ -127,8 +143,8 @@ function Card({ t, project, list, open, drag }) {
 }
 
 const blank = { agent: "", priority: "", label: "", status: "" };
-const views = { all: "All issues", soon: "Due soon", unassigned: "Unassigned" };
-export function OrbitApp({ rest, web = false }) {
+const views = { all: "All issues", mine: "My reviews", soon: "Due soon", unassigned: "Unassigned" };
+export function OrbitApp({ rest, web = false, openRepo }) {
   const [data, setData] = useState(null),
     [board, setBoard] = useState(""),
     [error, setError] = useState("");
@@ -142,12 +158,17 @@ export function OrbitApp({ rest, web = false }) {
     [nav, toggleNav] = useState(null),
     [dragged, drag] = useState(null),
     [over, hover] = useState("");
+  const [archive, toggleArchive] = useState(false),
+    [collapsed, collapse] = useState({}),
+    [notice, notify] = useState("");
   const input = useRef(),
     seq = useRef(0);
   const refresh = async () => {
     const n = ++seq.current;
     try {
-      const value = await rest("/workspace?board=" + encodeURIComponent(board));
+      const value = await rest(
+        "/workspace?board=" + encodeURIComponent(board) + (archive ? "&include_archived=true" : ""),
+      );
       if (n === seq.current) {
         setData({ ...value, tasks: value.tasks.map((t) => ({ ...t, ...unpack(t.body) })) });
         setError("");
@@ -169,11 +190,18 @@ export function OrbitApp({ rest, web = false }) {
       clearInterval(timer);
       window.removeEventListener("focus", tick);
     };
-  }, [board]);
+  }, [board, archive]);
+  useEffect(() => {
+    if (notice) {
+      const timer = setTimeout(() => notify(""), 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [notice]);
   const reset = () => {
     search("");
     filter(blank);
     setMenu(false);
+    collapse({});
   };
   const navigate = (v) => {
     setView(v);
@@ -201,10 +229,10 @@ export function OrbitApp({ rest, web = false }) {
         e.altKey ||
         e.ctrlKey ||
         e.metaKey ||
-        e.target.closest("input,select,textarea,[contenteditable=true]")
+        e.target.closest("input,select,textarea,[contenteditable=true]") ||
+        document.querySelector("dialog[open]")
       )
         return;
-      if (document.querySelector("dialog[open]")) return;
       if (e.key === "c" || e.key === "/") {
         e.preventDefault();
         e.stopPropagation();
@@ -223,7 +251,7 @@ export function OrbitApp({ rest, web = false }) {
       <div className="ob-root" data-web={web}>
         <style>{css}</style>
         <div className="ob-empty">
-          <Orbit size={32} />
+          <Orbit size={28} />
           <h2>{error ? "Couldn’t connect to Orbit" : "Opening Orbit…"}</h2>
           {error && (
             <>
@@ -242,12 +270,15 @@ export function OrbitApp({ rest, web = false }) {
         </div>
       </div>
     );
-  const { projects, tasks, agents } = data;
+  const { projects, agents } = data,
+    catalog = catalogFor(data);
+  const tasks = data.tasks.filter((t) => archive || t.status !== "archived");
   const byId = Object.fromEntries(projects.map((p) => [p.id, p]));
   const inView = (t, v) =>
     v === "all" ||
-    (v === "unassigned" && !t.assignee && t.status !== "done") ||
-    (v === "soon" && t.due && t.due <= day(7) && t.status !== "done") ||
+    (v === "mine" && needsMe(t)) ||
+    (v === "unassigned" && !t.assignee && isOpen(t) && !needsMe(t)) ||
+    (v === "soon" && t.due && t.due <= day(7) && isOpen(t)) ||
     t.project_id === v;
   const count = (v) => tasks.filter((t) => inView(t, v)).length;
   const indicators = Object.values(filters).filter(Boolean).length;
@@ -257,15 +288,18 @@ export function OrbitApp({ rest, web = false }) {
         inView(t, view) &&
         (!filters.agent || t.assignee === filters.agent) &&
         (!filters.priority || String(t.priority) === filters.priority) &&
-        (!filters.status || filters.status === t.status) &&
-        (!filters.label || labels(t.labels).includes(filters.label)) &&
-        [t.title, t.body, t.id, shortId(t.id), byId[t.project_id]?.name, t.assignee]
-          .join(" ")
-          .toLowerCase()
-          .includes(q.trim().toLowerCase()),
+        (!filters.status || filters.status === lane(t)) &&
+        (!filters.label ||
+          labels(t.labels).some((l) => l.toLowerCase() === filters.label.toLowerCase())) &&
+        (!q ||
+          [t.title, t.body, t.id, shortId(t.id), byId[t.project_id]?.name, t.assignee]
+            .join(" ")
+            .toLowerCase()
+            .includes(q.trim().toLowerCase())),
     )
     .sort(
       (a, b) =>
+        Number(a.status === "archived") - Number(b.status === "archived") ||
         (sort === "Priority"
           ? b.priority - a.priority
           : sort === "Due date"
@@ -279,6 +313,7 @@ export function OrbitApp({ rest, web = false }) {
     <Card
       key={t.id}
       t={t}
+      catalog={catalog}
       list={list}
       project={byId[t.project_id]}
       drag={(t) => {
@@ -288,18 +323,8 @@ export function OrbitApp({ rest, web = false }) {
       open={() => show({ kind: "issue", init: t })}
     />
   );
-  const crowded = ["todo", "blocked", "scheduled"].some((status) =>
-    shown.some((t) => t.status === status),
-  );
-  const main = crowded
-    ? ["triage", "ready", "done"]
-    : ["triage", "ready", "running", "review", "done"];
-  const columns = Object.keys(states).filter((s) =>
-    filters.status
-      ? s === filters.status
-      : main.includes(s) ||
-        shown.some((t) => t.status === s) ||
-        (dragged && transitions[dragged.status]?.includes(s)),
+  const columns = lanes.filter((s) =>
+    view === "mine" ? s === "review" : !filters.status || s === filters.status,
   );
   const navItem = (key, name, icon, number, onClick, selected) => (
     <button
@@ -310,7 +335,7 @@ export function OrbitApp({ rest, web = false }) {
     >
       {icon}
       <span>{name}</span>
-      <small>{number}</small>
+      <small>{number || ""}</small>
     </button>
   );
   const api = (path, body) =>
@@ -322,8 +347,11 @@ export function OrbitApp({ rest, web = false }) {
     data,
     api,
     refresh,
+    openRepo,
+    catalog,
     close: () => show(null),
-    finish: () => {
+    finish: (message) => {
+      if (message) notify(message);
       show(null);
       refresh();
     },
@@ -331,14 +359,16 @@ export function OrbitApp({ rest, web = false }) {
   const switchBoard = (slug) => {
     setData(null);
     setBoard(slug);
+    toggleArchive(false);
     navigate("all");
   };
   const filtersUI = [
     ["agent", "Agent", agents],
     ["priority", "Priority", priorityOptions(tasks)],
-    ["label", "Label", [...new Set(tasks.flatMap((t) => labels(t.labels)))]],
-    ["status", "Status", Object.entries(states)],
+    ["label", "Label", Array.from(catalog.values(), (l) => l.name)],
+    ["status", "Status", lanes.map((s) => [s, states[s]])],
   ];
+  const empty = !shown.length && (q || indicators || (!active && view !== "all"));
   return (
     <div className="ob-root" data-web={web} data-nav={nav ?? "auto"}>
       <style>{css}</style>
@@ -351,20 +381,23 @@ export function OrbitApp({ rest, web = false }) {
       )}
       <aside className="ob-side">
         <div className="ob-brand">
-          <Orbit size={22} />
+          <span className="ob-logo">
+            <Orbit size={15} />
+          </span>
           <strong>Orbit</strong>
           <span className="ob-grow" />
           <IconButton label="Hide sidebar" icon={PanelLeft} onClick={() => toggleNav(false)} />
+          <IconButton label="Compose issue" icon={SquarePen} onClick={() => create()} />
         </div>
         <div className="ob-scroll">
           {Object.entries(views).map(([key, name], i) =>
             navItem(
               key,
               name,
-              [<Layers />, <CalendarClock />, <UserRoundMinus />][i],
+              [<Layers />, <ClipboardCheck />, <CalendarClock />, <UserRoundMinus />][i],
               count(key),
               () => navigate(key),
-              view === key,
+              view === key && !filters.agent,
             ),
           )}
           <div className="ob-section">
@@ -394,12 +427,10 @@ export function OrbitApp({ rest, web = false }) {
               a,
               a,
               <Avatar name={a} />,
-              tasks.filter((t) => t.assignee === a && t.status !== "done").length,
+              tasks.filter((t) => t.assignee === a && isOpen(t)).length,
               () => {
-                setView("all");
+                navigate("all");
                 filter({ ...blank, agent: filters.agent === a ? "" : a });
-                search("");
-                toggleNav(null);
               },
               filters.agent === a,
             ),
@@ -428,10 +459,11 @@ export function OrbitApp({ rest, web = false }) {
             <IconButton icon={PanelLeft} label="Show sidebar" onClick={() => toggleNav(true)} />
           </span>
           <span className="ob-crumb">
-            Workspace
+            {active ? <Box color={active.color} size={15} /> : <Layers size={15} />}
+            {active ? "Projects" : boardMeta?.name || "Workspace"}
             <ChevronRight size={13} />
           </span>
-          <h1 title={active?.description || ""}>{active?.name || views[view]}</h1>
+          <h1>{active?.name || views[view]}</h1>
           {active && (
             <IconButton
               label="Edit project"
@@ -441,7 +473,7 @@ export function OrbitApp({ rest, web = false }) {
           )}
           <span className="ob-grow" />
           <label className="ob-search">
-            <Search size={15} />
+            <Search size={14} />
             <input
               ref={input}
               placeholder="Search issues"
@@ -456,32 +488,56 @@ export function OrbitApp({ rest, web = false }) {
             )}
           </label>
           <button className="ob-primary" onClick={() => create()}>
-            <Plus size={16} />
+            <Plus size={14} />
             New issue<kbd aria-hidden="true">C</kbd>
           </button>
         </header>
+        {active && (
+          <div className="ob-project-info">
+            {active.description && <span>{active.description}</span>}
+            <RepoLinks repos={active.repositories} openRepo={openRepo} />
+            <button onClick={() => show({ kind: "project", project: active })}>
+              <Plus size={13} />
+              Link repository
+            </button>
+          </div>
+        )}
         <div className="ob-toolbar">
-          <button aria-pressed={!list} onClick={() => setList(false)}>
-            <Columns3 size={15} />
-            Board
-          </button>
-          <button aria-pressed={list} onClick={() => setList(true)}>
-            <List size={16} />
-            List
-          </button>
+          <div className="ob-segments">
+            <button aria-pressed={!list} onClick={() => setList(false)}>
+              <Columns3 size={14} />
+              Board
+            </button>
+            <button aria-pressed={list} onClick={() => setList(true)}>
+              <List size={15} />
+              List
+            </button>
+          </div>
           <span className="ob-grow" />
           <button
+            aria-label={archive ? "Hide archived" : "Show archived"}
+            aria-pressed={archive}
+            title={(archive ? "Hide" : "Show") + " archived issues · " + (data.archived_count || 0)}
+            onClick={() => toggleArchive(!archive)}
+          >
+            <Archive size={14} />
+            <span>{archive ? "Hide archived" : "Show archived"}</span>
+          </button>
+          <button
             aria-expanded={menu}
+            aria-label="Filter"
+            title="Filter issues"
             className={indicators ? "ob-accent" : ""}
             onClick={() => setMenu(!menu)}
           >
             <SlidersHorizontal size={14} />
-            Filter{indicators ? " · " + indicators : ""}
+            <span>Filter</span>
+            {indicators || ""}
           </button>
           <label className="ob-sort">
             <ArrowDownWideNarrow size={15} />
-            {sort}
-            <ChevronDown size={12} />
+            <span>{sort}</span>
+            <ChevronDown size={11} />
             <select aria-label="Sort by" value={sort} onChange={(e) => sortBy(e.target.value)}>
               {["Priority", "Due date", "Newest"].map((s) => (
                 <option key={s}>{s}</option>
@@ -517,45 +573,30 @@ export function OrbitApp({ rest, web = false }) {
           </div>
         )}
         <ErrorLine error={error} />
-        {!tasks.length && !projects.length && view === "all" && !q && !indicators && (
-          <div className="ob-welcome">
-            <Orbit size={32} />
-            <div>
-              <h2>Plan your first project</h2>
-              <p>
-                Group related issues, then move them from Backlog to Ready when an agent can start.
-              </p>
-            </div>
-            <span className="ob-grow" />
-            <button onClick={() => show({ kind: "project" })}>
-              <Plus size={15} />
-              New project
-            </button>
+        {notice && (
+          <div className="ob-toast" role="status">
+            {notice}
           </div>
         )}
         {view === "soon" && <div className="ob-hint">Overdue and due in the next 7 days</div>}
-        {!shown.length && (q || indicators || view === "soon" || view === "unassigned") ? (
+        {empty ? (
           <div className="ob-empty">
             <Inbox size={28} />
-            <h2>No matching issues</h2>
+            <h2>
+              {view === "mine" && !q && !indicators
+                ? "No reviews waiting for you"
+                : "No matching issues"}
+            </h2>
             <button onClick={() => navigate("all")}>Show all issues</button>
           </div>
-        ) : list ? (
-          <div className="ob-list">
-            {shown.length ? (
-              shown.map(card)
-            ) : (
-              <button onClick={() => create()}>
-                <Plus size={15} />
-                Create your first issue
-              </button>
-            )}
-          </div>
         ) : (
-          <div className="ob-board">
+          <div className={list ? "ob-list" : "ob-board"}>
             {columns.map((s) => {
-              const items = shown.filter((t) => t.status === s);
-              const allowed = dragged && transitions[dragged.status]?.includes(s);
+              const items = shown.filter((t) => lane(t) === s);
+              const allowed =
+                dragged && transitions[dragged.status]?.includes(s) && lane(dragged) !== s;
+              if (list && !items.length && shown.length) return null;
+              const folded = list && collapsed[s];
               return (
                 <section
                   key={s}
@@ -576,6 +617,13 @@ export function OrbitApp({ rest, web = false }) {
                   }}
                 >
                   <div className="ob-lane-head">
+                    {list && (
+                      <IconButton
+                        icon={folded ? ChevronRight : ChevronDown}
+                        label={(folded ? "Expand " : "Collapse ") + states[s]}
+                        onClick={() => collapse({ ...collapsed, [s]: !folded })}
+                      />
+                    )}
                     <Status status={s} />
                     {states[s]}
                     <small>{items.length}</small>
@@ -588,23 +636,50 @@ export function OrbitApp({ rest, web = false }) {
                       />
                     )}
                   </div>
-                  <div className="ob-stack">
-                    {items.map(card)}
-                    {!items.length &&
-                      (s === "triage" || s === "ready" ? (
-                        <button className="ob-add" onClick={() => create(s)}>
-                          <Plus size={14} />
-                          Add issue
-                        </button>
-                      ) : (
-                        <div className="ob-none">
-                          {s === "running" ? "No agents working" : "No issues"}
-                        </div>
-                      ))}
-                  </div>
+                  {!folded && (
+                    <div className="ob-stack">
+                      {items.map(card)}
+                      {!items.length &&
+                        (s === "triage" || s === "ready" ? (
+                          <button className="ob-add" onClick={() => create(s)}>
+                            <Plus size={14} />
+                            Add issue
+                          </button>
+                        ) : (
+                          <div className="ob-none">
+                            {s === "running"
+                              ? "No agents working"
+                              : s === "review"
+                                ? "No pending reviews"
+                                : "No completed issues"}
+                          </div>
+                        ))}
+                    </div>
+                  )}
                 </section>
               );
             })}
+            {!shown.length && view === "all" && !list && (
+              <div className="ob-welcome">
+                <div className="ob-stack-icon">
+                  <Layers size={22} />
+                </div>
+                <h2>Start with an issue</h2>
+                <p>Describe the work, assign an agent and track the review here.</p>
+                <div>
+                  <button onClick={() => create()}>
+                    <Plus size={14} />
+                    Create issue
+                  </button>
+                  {!projects.length && (
+                    <button onClick={() => show({ kind: "project" })}>
+                      <FolderGit2 size={14} />
+                      New project
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </main>

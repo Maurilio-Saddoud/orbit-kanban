@@ -1,22 +1,24 @@
 export const states = {
   triage: "Backlog",
   todo: "Waiting",
-  ready: "Ready",
-  running: "In progress",
+  ready: "Todo",
+  running: "In Progress",
   blocked: "Blocked",
   scheduled: "Scheduled",
-  review: "In review",
+  review: "Review",
   done: "Done",
+  archived: "Archived",
 };
 export const transitions = {
-  triage: ["ready"],
+  triage: ["ready", "review"],
   todo: ["triage"],
   ready: ["triage", "blocked", "review", "done"],
   running: [],
   blocked: ["ready", "triage", "done"],
   scheduled: ["ready"],
-  review: ["ready", "triage", "done"],
+  review: ["ready", "done"],
   done: ["triage"],
+  archived: [],
 };
 export const priorities = ["No priority", "Low", "Medium", "High", "Urgent"];
 export const colors = ["#a290ff", "#63b6ff", "#56caae", "#f1ac63", "#e17dba", "#ef8382", "#8c9cab"];
@@ -31,6 +33,8 @@ export function unpack(body = "") {
   const out = { ...raw, brief: body.slice(0, index).replace(/\n\n$/, "") };
   for (const line of lines) {
     if (/^Due: \d{4}-\d{2}-\d{2}$/.test(line)) out.due = line.slice(5);
+    else if (line.startsWith("Repositories: ") && line.slice(14).split(", ").every(validRepo))
+      out.repositories = line.slice(14).split(", ");
     else if (line.startsWith("Labels: ")) out.labels = line.slice(8);
     else if (/^- \[[ xX]\] /.test(line))
       out.checks.push({ text: line.slice(6), done: line[3] !== " " });
@@ -48,11 +52,12 @@ export function labels(text) {
     ),
   );
 }
-export function pack({ brief, due, labels: tags, checks }) {
+export function pack({ brief, due, labels: tags, checks, repositories = [] }) {
   const list = checks.filter((i) => i.text.trim());
   const names = labels(tags).join(", ");
   const lines = [
     due && "Due: " + due,
+    repositories.length && "Repositories: " + repositories.join(", "),
     names && "Labels: " + names,
     list.length ? "Acceptance criteria:" : "",
     ...list.map((i) => "- [" + (i.done ? "x" : " ") + "] " + i.text.trim()),
@@ -92,4 +97,38 @@ export function priorityOptions(tasks) {
     ...priorities.map((p, i) => [String(i), p]),
     ...values.sort((a, b) => b - a).map((n) => [String(n), "Priority " + n]),
   ];
+}
+
+export const lanes = ["triage", "ready", "running", "review", "done"];
+export function lane(t) {
+  if (t.reviewing) return "review";
+  if (t.status === "archived") return "done";
+  return lanes.includes(t.status) ? t.status : "ready";
+}
+export const isOpen = (t) => lane(t) !== "done";
+export const needsMe = (t) => t.status === "review" && !t.assignee;
+export const validRepo = (name) =>
+  /^[a-z0-9][a-z0-9-]{0,38}\/(?!\.{1,2}$)[\w.-]{1,100}$/i.test(name);
+export function repoPath(text) {
+  const path = text
+    .trim()
+    .replace(/^(https:\/\/github\.com\/|git@github\.com:)/i, "")
+    .replace(/\/$/, "")
+    .replace(/\.git$/i, "");
+  return validRepo(path) &&
+    !path.includes("-/") &&
+    !path.split("/")[0].includes("--") &&
+    !/^\.+$/.test(path.split("/")[1])
+    ? path
+    : null;
+}
+export function catalogFor(data) {
+  const known = new Map();
+  const remember = (name, color) => {
+    const key = name.toLowerCase();
+    if (!known.has(key)) known.set(key, { name, color });
+  };
+  Object.entries(data.labels || {}).forEach(([k, v]) => remember(k, v));
+  data.tasks.forEach((t) => labels(t.labels).forEach((n) => remember(n, tone(n))));
+  return known;
 }
