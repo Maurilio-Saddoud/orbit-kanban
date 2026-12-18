@@ -1,0 +1,10 @@
+{
+  "name": "orbit-kanban",
+  "label": "Orbit",
+  "description": "Project boards and agent briefs for Hermes Kanban",
+  "icon": "Orbit",
+  "version": "1.0.2",
+  "tab": { "path": "/orbit", "position": "after:kanban" },
+  "entry": "dist/index.js",
+  "api": "plugin_api.py"
+}

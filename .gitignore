@@ -1,0 +1,16 @@
+node_modules/
+__pycache__/
+*.pyc
+.test/
+.DS_Store
+releases/
+.env
+.env.*
+*.db
+*.db-*
+*.sqlite*
+*.log
+*.png
+*.jpg
+*.jpeg
+*.webp
